@@ -17,6 +17,8 @@ export interface Arena {
   shake: number;
   hitstop: number;
   flash: number;
+  vault: { x: number; y: number; hp: number; maxHp: number };
+  modeVault: boolean;
 }
 
 function emit(
@@ -687,6 +689,10 @@ export function explodeAt(
 ): void {
   emit(a, x, y, "#ff9a4a", 18, 240, 0.4, "flash");
   a.shake = Math.max(a.shake, 7);
+  if (a.modeVault && team === 0 && dist(x, y, a.vault.x, a.vault.y) < r + 36) {
+    a.vault.hp = Math.max(0, a.vault.hp - dmg * 0.7);
+    if (owner) owner.vaultDmg += dmg * 0.7;
+  }
   for (const u of a.units) {
     if (u.dead || u.team === team) continue;
     const d = dist(x, y, u.x, u.y);

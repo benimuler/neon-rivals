@@ -62,6 +62,7 @@ export class Match implements Arena {
   pickups: Pickup[] = [];
   zones: Zone[] = [];
   vault = { x: 0, y: 0, hp: 14000, maxHp: 14000 };
+  modeVault = false;
   fogR = 9999;
   fogMax = 9999;
   time = 0;
@@ -94,6 +95,7 @@ export class Match implements Arena {
     this.headless = cfg.headless;
     this.aimAssist = cfg.aimAssist;
     this.timeLeft = cfg.duration;
+    if (cfg.headless) this.countdown = 0;
     this.ww = worldW(this.map);
     this.wh = worldH(this.map);
     this.spawnRoster();
@@ -117,7 +119,8 @@ export class Match implements Arena {
     const bSp = gatherSpawns(this.map, 1);
     ids.forEach((slot, i) => {
       const spots = slot.team === 0 ? aSp : bSp;
-      const p = spots[Math.min(i % 3, spots.length - 1)] ?? { x: this.ww / 2, y: this.wh / 2 };
+      const slotI = i % 3;
+      const p = spots[Math.floor(((slotI + 0.5) / 3) * spots.length)] ?? spots[0] ?? { x: this.ww / 2, y: this.wh / 2 };
       const jitter = this.rng.float(-18, 18);
       this.units.push(this.makeUnit(slot.id, slot.team, slot.player, p.x + jitter, p.y));
     });
@@ -200,13 +203,19 @@ export class Match implements Arena {
       }
     }
     if (this.cfg.mode === "vaultBreak") {
-      const top = midPoints(this.map, 1)[0]!;
+      this.modeVault = true;
       const def = gatherSpawns(this.map, 1);
-      const v = def[Math.floor(def.length / 2)] ?? top;
+      const cx = this.ww / 2;
+      let v = def[0] ?? midPoints(this.map, 1)[0]!;
+      for (const s of def) {
+        const betterY = s.y < v.y - 8;
+        const closer = Math.abs(s.y - v.y) <= 8 && Math.abs(s.x - cx) < Math.abs(v.x - cx);
+        if (betterY || closer) v = s;
+      }
       this.vault.x = v.x;
-      this.vault.y = Math.min(v.y, TILE * 4.5);
-      this.vault.hp = 14000;
-      this.vault.maxHp = 14000;
+      this.vault.y = v.y;
+      this.vault.hp = 11000;
+      this.vault.maxHp = 11000;
     }
     if (this.cfg.mode === "controlGrid") {
       if (this.map.id === "prismPlaza" || this.map.id === "voltHarbor") {
@@ -245,7 +254,7 @@ export class Match implements Arena {
     if (this.ended) return;
     if (this.hitstop > 0) {
       this.hitstop -= dt;
-      dt *= 0.15;
+      if (!this.headless) dt *= 0.15;
     }
     this.time += dt;
     this.shake = Math.max(0, this.shake - dt * 18);
@@ -391,6 +400,13 @@ export class Match implements Arena {
           applyDamage(this, u, 140 * dt, null);
         }
       }
+      if (this.cfg.mode === "vaultBreak" && u.team === 0 && !u.dead && u.atkCd > 0) {
+        if (dist(u.x, u.y, this.vault.x, this.vault.y) < 46) {
+          const tick = 420 * u.dmgMul * dt;
+          this.vault.hp = Math.max(0, this.vault.hp - tick);
+          u.vaultDmg += tick;
+        }
+      }
     }
   }
 
@@ -470,7 +486,7 @@ export class Match implements Arena {
       }
 
       if (this.cfg.mode === "vaultBreak" && p.team === 0) {
-        if (dist(p.x, p.y, this.vault.x, this.vault.y) < 36 + p.r) {
+        if (dist(p.x, p.y, this.vault.x, this.vault.y) < 58 + p.r) {
           const dmg = p.dmg * 0.85;
           this.vault.hp = Math.max(0, this.vault.hp - dmg);
           const owner = this.byId(p.owner);

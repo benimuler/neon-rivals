@@ -22,10 +22,19 @@ export interface Cam {
 
 export function cameraFor(m: Match, w: number, h: number): Cam {
   const p = m.player();
+  let tx = p.x;
+  let ty = p.y;
+  if (m.koBanner > 0.55) {
+    const victim = m.units.find((u) => u.dead && u.name === m.koName);
+    if (victim) {
+      tx = p.x * 0.35 + victim.x * 0.65;
+      ty = p.y * 0.35 + victim.y * 0.65;
+    }
+  }
   const shakeX = (Math.random() - 0.5) * m.shake;
   const shakeY = (Math.random() - 0.5) * m.shake;
   const z = Math.min(w / 22, h / 16) / TILE;
-  return { x: p.x - w / (2 * z) + shakeX, y: p.y - h / (2 * z) + shakeY, z };
+  return { x: tx - w / (2 * z) + shakeX, y: ty - h / (2 * z) + shakeY, z };
 }
 
 export function drawWorld(ctx: CanvasRenderingContext2D, m: Match, cam: Cam, w: number, h: number): void {
@@ -80,10 +89,20 @@ export function drawWorld(ctx: CanvasRenderingContext2D, m: Match, cam: Cam, w: 
   if (m.cfg.mode === "vaultBreak") {
     ctx.save();
     ctx.translate(m.vault.x, m.vault.y);
+    ctx.shadowColor = "#ffd166";
+    ctx.shadowBlur = 16;
     ctx.fillStyle = "#ffd166";
-    ctx.fillRect(-22, -18, 44, 36);
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.lineTo(24, -8);
+    ctx.lineTo(18, 22);
+    ctx.lineTo(-18, 22);
+    ctx.lineTo(-24, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
     ctx.fillStyle = "#1a1200";
-    ctx.fillRect(-10, -6, 20, 16);
+    ctx.fillRect(-8, -4, 16, 14);
     ctx.restore();
     const ratio = m.vault.hp / m.vault.maxHp;
     ctx.fillStyle = "#0008";
@@ -153,7 +172,8 @@ export function drawWorld(ctx: CanvasRenderingContext2D, m: Match, cam: Cam, w: 
     const vis = u.player || m.canSee(viewer, u) || u.team === viewer.team;
     if (!vis) continue;
     const ghost = u.invis > 0 || (u.hidden && u.team !== viewer.team);
-    ctx.globalAlpha = ghost ? 0.28 : 1;
+    const blink = u.invuln > 0 && Math.floor(m.time * 16) % 2 === 0;
+    ctx.globalAlpha = ghost ? 0.28 : blink ? 0.45 : 1;
     drawUnitBody(ctx, u.fighterId, u.x, u.y, u.facing, m.time, u.team, u.player, u.flash);
     ctx.globalAlpha = 1;
     drawUnitHud(ctx, u);
@@ -384,6 +404,23 @@ function roundRect(
   ctx.arcTo(x + w, y + h, x, y + h, r);
   ctx.arcTo(x, y + h, x, y, r);
   ctx.arcTo(x, y, x + w, y, r);
+}
+
+export function drawMapPreview(ctx: CanvasRenderingContext2D, map: import("../game/types").MapDef, w: number, h: number): void {
+  const th = THEME[map.theme] ?? THEME.alley!;
+  ctx.fillStyle = "#07060f";
+  ctx.fillRect(0, 0, w, h);
+  const s = Math.min(w / map.w, h / map.h);
+  const ox = (w - map.w * s) / 2;
+  const oy = (h - map.h * s) / 2;
+  for (let ty = 0; ty < map.h; ty++) {
+    for (let tx = 0; tx < map.w; tx++) {
+      const k = tileAt(map, tx, ty);
+      ctx.fillStyle =
+        k === "wall" ? th.wall : k === "water" ? th.water : k === "bush" ? th.bush : th.floor;
+      ctx.fillRect(ox + tx * s, oy + ty * s, s + 0.5, s + 0.5);
+    }
+  }
 }
 
 function star(

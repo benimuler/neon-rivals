@@ -2,7 +2,8 @@ import { angDiff, dist, norm } from "../engine/math";
 import { fighterById } from "./fighters";
 import type { Match } from "./match";
 import type { BotDiff, InputCmd, Pickup, Unit } from "./types";
-import { astar, midPoints, steerTo } from "./world";
+import { astar, midPoints, steerTo, tileKindAt } from "./world";
+import { TILE } from "./types";
 
 const DIFF = {
   easy: { react: 0.38, aim: 0.45, super: 0.35, gadget: 0.25, acc: 0.72, rangeMul: 0.85 },
@@ -26,16 +27,13 @@ export function botInput(m: Match, u: Unit, diff: BotDiff): InputCmd {
     pickGoal(m, u, foe, hpRatio);
   }
 
-  if (u.thinkT > d.react - 0.02) {
-    const path = astar(m.map, u.x, u.y, u.goalX, u.goalY, diff === "hard" ? 360 : 220);
+  if (u.thinkT > d.react - 0.02 || dist(u.x, u.y, u.wx, u.wy) < 22) {
+    const path = astar(m.map, u.x, u.y, u.goalX, u.goalY, diff === "hard" ? 420 : 280);
     const waypoint = path[Math.min(1, path.length - 1)] ?? { x: u.goalX, y: u.goalY };
     u.wx = waypoint.x;
     u.wy = waypoint.y;
-  } else if (dist(u.x, u.y, u.wx, u.wy) < 18) {
-    u.wx = u.goalX;
-    u.wy = u.goalY;
   }
-  let steer = steerTo(u.x, u.y, u.wx, u.wy);
+  let steer = avoidWalls(m, u.x, u.y, steerTo(u.x, u.y, u.wx, u.wy));
 
   if (foe && dist(u.x, u.y, foe.x, foe.y) < f.range * 0.95 * d.rangeMul) {
     u.state = "fight";
@@ -62,7 +60,14 @@ export function botInput(m: Match, u: Unit, diff: BotDiff): InputCmd {
   cmd.mx = steer.mx * d.acc + m.rng.float(-0.05, 0.05);
   cmd.my = steer.my * d.acc + m.rng.float(-0.05, 0.05);
 
-  if (foe) {
+  const vaultD = dist(u.x, u.y, m.vault.x, m.vault.y);
+  const shootVault = m.cfg.mode === "vaultBreak" && u.team === 0 && vaultD < f.range * 1.05;
+  if (shootVault && (!foe || dist(u.x, u.y, foe.x, foe.y) > 130)) {
+    cmd.aimX = m.vault.x - u.x;
+    cmd.aimY = m.vault.y - u.y;
+    cmd.fire = u.ammo > 0;
+    if (u.super >= u.superMax) cmd.super = true;
+  } else if (foe) {
     const jitter = (1 - d.aim) * 40;
     cmd.aimX = foe.x - u.x + m.rng.float(-jitter, jitter);
     cmd.aimY = foe.y - u.y + m.rng.float(-jitter, jitter);
@@ -86,11 +91,6 @@ export function botInput(m: Match, u: Unit, diff: BotDiff): InputCmd {
     if (u.gadgetCd <= 0 && m.rng.chance(d.gadget * 0.08)) {
       if (hpRatio < 0.4 || inRange) cmd.gadget = true;
     }
-  } else if (m.cfg.mode === "vaultBreak" && u.team === 0) {
-    cmd.aimX = m.vault.x - u.x;
-    cmd.aimY = m.vault.y - u.y;
-    if (dist(u.x, u.y, m.vault.x, m.vault.y) < f.range) cmd.fire = u.ammo > 0;
-    if (u.super >= u.superMax && dist(u.x, u.y, m.vault.x, m.vault.y) < f.range * 1.1) cmd.super = true;
   } else {
     cmd.aimX = Math.cos(u.facing);
     cmd.aimY = Math.sin(u.facing);
@@ -151,7 +151,7 @@ function pickGoal(m: Match, u: Unit, foe: Unit | null, hpRatio: number): void {
         u.goalX = m.vault.x;
         u.goalY = m.vault.y + 40;
         u.state = "obj";
-        if (foe && dist(u.x, u.y, foe.x, foe.y) < 180) {
+        if (foe && dist(u.x, u.y, foe.x, foe.y) < 110 && hpRatio < 0.45) {
           u.goalX = foe.x;
           u.goalY = foe.y;
           u.state = "fight";
@@ -222,6 +222,29 @@ function pickGoal(m: Match, u: Unit, foe: Unit | null, hpRatio: number): void {
       break;
     }
   }
+}
+
+function avoidWalls(
+  m: Match,
+  x: number,
+  y: number,
+  steer: { mx: number; my: number },
+): { mx: number; my: number } {
+  const look = TILE * 0.7;
+  const nx = x + steer.mx * look;
+  const ny = y + steer.my * look;
+  const k = tileKindAt(m.map, nx, ny);
+  if (k !== "wall" && k !== "water") return steer;
+  const opts = [0.7, -0.7, 1.2, -1.2, 1.7, -1.7];
+  for (const a of opts) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const mx = steer.mx * c - steer.my * s;
+    const my = steer.mx * s + steer.my * c;
+    const kk = tileKindAt(m.map, x + mx * look, y + my * look);
+    if (kk !== "wall" && kk !== "water") return { mx, my };
+  }
+  return steer;
 }
 
 function nearestVisibleFoe(m: Match, u: Unit): Unit | null {

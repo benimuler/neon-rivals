@@ -223,16 +223,21 @@ export function nearestWalkable(map: MapDef, tx: number, ty: number): { tx: numb
 
 export function gatherSpawns(map: MapDef, team: 0 | 1): { x: number; y: number }[] {
   const out: { x: number; y: number }[] = [];
-  const y0 = team === 0 ? map.h - 6 : 2;
-  const y1 = team === 0 ? map.h - 2 : 6;
-  for (let ty = y0; ty < y1; ty++) {
+  const dir = team === 0 ? -1 : 1;
+  const start = team === 0 ? map.h - 2 : 1;
+  for (let k = 0; k < map.h && out.length < 18; k++) {
+    const ty = start + k * dir;
+    if (ty <= 0 || ty >= map.h - 1) continue;
+    const row: { x: number; y: number }[] = [];
     for (let tx = 2; tx < map.w - 2; tx++) {
-      if (walkable(map, tx, ty)) out.push(tileCenter(tx, ty));
+      if (walkable(map, tx, ty)) row.push(tileCenter(tx, ty));
     }
+    if (row.length >= 5) out.push(...row);
   }
   if (!out.length) {
     const ty = team === 0 ? map.h - 3 : 3;
-    out.push(tileCenter((map.w / 2) | 0, ty));
+    const t = nearestWalkable(map, (map.w / 2) | 0, ty);
+    out.push(tileCenter(t.tx, t.ty));
   }
   return out;
 }

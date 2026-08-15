@@ -20,7 +20,8 @@ import {
   writeSave,
   type SaveData,
 } from "../meta/save";
-import { cameraFor, drawIdleFighter, drawWorld } from "../render/draw";
+import { cameraFor, drawIdleFighter, drawMapPreview, drawWorld } from "../render/draw";
+import { mapByIdOrThrow } from "../game/maps";
 
 type Screen = "boot" | "home" | "fighters" | "mode" | "match" | "results" | "chests" | "settings" | "road";
 
@@ -49,6 +50,7 @@ export class App {
   raf = 0;
   last = 0;
   acc = 0;
+  endHold = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -193,6 +195,7 @@ export class App {
     return `${this.top(this.tr("selectMode"), "fighters")}
       <div class="list">${modeCards}</div>
       <h3>${this.tr("map")}</h3>
+      <div class="preview-wrap" style="height:140px"><canvas id="mapprev"></canvas></div>
       <div class="row">${maps}</div>
       <h3>${this.tr("difficulty")}</h3>
       <div class="row">${dbtns}</div>
@@ -400,6 +403,13 @@ export class App {
       c.width = 640;
       c.height = 360;
     }
+    const mp = this.ui.querySelector("#mapprev") as HTMLCanvasElement | null;
+    if (mp) {
+      mp.width = 640;
+      mp.height = 280;
+      const mctx = mp.getContext("2d");
+      if (mctx) drawMapPreview(mctx, mapByIdOrThrow(this.pick.mapId), mp.width, mp.height);
+    }
   }
 
   openChest(kind: "free" | "trophy"): void {
@@ -452,6 +462,7 @@ export class App {
       headless: false,
     });
     this.paused = false;
+    this.endHold = 0;
     this.go("match");
   }
 
@@ -495,7 +506,10 @@ export class App {
       }
       this.drawMatch();
       this.updateHud();
-      if (this.match.ended && this.match.time > (this.match.result?.duration ?? 0) + 1.1) this.finishMatch();
+      if (this.match.ended) {
+        this.endHold += dt;
+        if (this.endHold > 1.6) this.finishMatch();
+      }
     } else if (this.screen !== "match") {
       this.drawMenuBg(now / 1000);
     }
@@ -564,16 +578,26 @@ export class App {
     const feed = m.killFeed
       .map((k) => `<div>${k.killer} ▸ ${k.victim}</div>`)
       .join("");
+    const p = m.player();
+    const hpPct = Math.max(0, p.hp / p.maxHp);
+    const suPct = p.super / p.superMax;
+    const pips = Array.from({ length: p.maxAmmo }, (_, i) => (i < p.ammo ? "●" : "○")).join(" ");
     hud.innerHTML = `
       <div class="hud-top">
         <div class="scorebox"><div class="t">${label}</div><div class="s blue">${scoreL}</div></div>
         <div class="scorebox"><div class="t">${mapName}</div><div class="s">${fmtTime(m.timeLeft)}</div></div>
         <div class="scorebox"><div class="t">${this.tr("vs")}</div><div class="s red">${scoreR}</div></div>
       </div>
+      <div class="player-bars">
+        <div class="pbar"><i style="width:${hpPct * 100}%;background:${hpPct > 0.35 ? "#5cff9a" : "#ff4d6d"}"></i></div>
+        <div class="pbar gold"><i style="width:${suPct * 100}%"></i></div>
+        <div class="pips">${pips} · ${fighterById(p.fighterId).name[loc]}</div>
+      </div>
       <div class="feed">${feed}</div>
       ${m.koBanner > 0 ? `<div class="ko">${this.tr("ko")} ${m.koName}</div>` : ""}
       ${cd > 0 ? `<div class="count">${cd}</div>` : m.countdown > -0.55 && m.countdown <= 0 ? `<div class="count">${this.tr("go")}</div>` : ""}
       ${m.pinT > 0 ? `<div class="ko" style="top:62%">${PINS.find((p) => this.save.pins.includes(p.id))?.[loc] ?? "✦"}</div>` : ""}
+      ${m.ended ? `<div class="ko">${m.result?.winner === 0 ? this.tr("victory") : m.result?.winner === 1 ? this.tr("defeat") : this.tr("draw")}</div>` : ""}
     `;
   }
 }

@@ -464,12 +464,36 @@ canvas#game {
   pointer-events: auto;
 }
 
-.bars {
+.player-bars {
   position: absolute;
   left: 12px;
-  right: 12px;
+  right: 140px;
   bottom: calc(168px + env(safe-area-inset-bottom));
-  display: none;
+}
+
+.pbar {
+  height: 8px;
+  background: #0008;
+  border: 1px solid #fff3;
+  border-radius: 99px;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+
+.pbar i {
+  display: block;
+  height: 100%;
+}
+
+.pbar.gold i {
+  background: linear-gradient(90deg, #ffd166, #fff1b0);
+}
+
+.pips {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: #fff;
+  text-shadow: 0 1px 4px #000;
 }
 
 .results {
@@ -560,6 +584,20 @@ label.block {
   }
   .roster {
     grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (hover: hover) and (min-width: 900px) {
+  .stick-base,
+  .btn-atk,
+  .btn-sup,
+  .btn-gad,
+  .btn-pin {
+    display: none;
+  }
+  .player-bars {
+    bottom: 24px;
+    right: 24px;
   }
 }
 
